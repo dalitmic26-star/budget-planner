@@ -291,7 +291,7 @@ const wkOf=d=>Math.ceil(+d.slice(8,10)/7);
 const rid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const isNowWeek=()=>S.ym===todayStr.slice(0,7)&&wkOf(todayStr)===S.wk;
 
-let S={ym:todayStr.slice(0,7),wk:wkOf(todayStr),tab:'week',items:[],months:{},open:'',lg:'spend',li:'',dm:'week',af:''};
+let S={ym:todayStr.slice(0,7),wk:wkOf(todayStr),tab:'week',items:[],months:{},open:'',lg:'spend',li:'',dm:'week',af:'',mv:'month'};
 try{const t=localStorage.getItem('bp-tab');if(t&&TABS.some(x=>x[0]===t))S.tab=t}catch(e){}
 
 const items=g=>S.items.filter(i=>i.g===g);
@@ -318,7 +318,8 @@ function renderTop(){
   const n=weeksIn(S.ym);if(S.wk>n)S.wk=n;
   const cur=S.ym===todayStr.slice(0,7)?wkOf(todayStr):0;
   $('weeks').innerHTML=Array.from({length:n},(_,i)=>{const w=i+1,a=w*7-6,b=Math.min(w*7,daysIn(S.ym));return `<button class="${w===S.wk?'on':''} ${w===cur?'now':''}" data-wk="${w}">Week ${w}<small>${w===cur?'This week':`${a} to ${b} ${MS[m-1]}`}</small></button>`}).join('');
-  $('weeks').style.display=S.items.length&&S.tab!=='setup'&&S.tab!=='debts'&&S.tab!=='save'?'':'none';
+  $('weeks').style.display=S.items.length&&S.tab!=='setup'&&S.tab!=='debts'&&S.tab!=='save'&&!(S.tab==='month'&&S.mv==='year')?'':'none';
+  if(S.tab==='month'&&S.mv==='year')$('mon').textContent=y;
   $('tabs').innerHTML=TABS.map(([k,n,ic])=>`<button class="${k===S.tab?'on':''}" data-tab="${k}" aria-label="${n}">${svg(ic)}<span>${n}</span></button>`).join('');
   $('fab').style.display=S.items.length&&S.tab!=='setup'?'':'none';
 }
@@ -330,7 +331,8 @@ function stillDue(){
   return list;
 }
 function spendBreak(ym,w){
-  const m={};for(const e of monthEntries(ym)){if(w&&wkOf(e.date)!==w)continue;const it=byId(e.item);if(!it||it.g==='income')continue;m[it.id]=(m[it.id]||0)+(+e.amt||0)}
+  const src=ym.length===4?Object.entries(S.months).filter(([k])=>k.startsWith(ym)).flatMap(([,v])=>v):monthEntries(ym);
+  const m={};for(const e of src){if(w&&wkOf(e.date)!==w)continue;const it=byId(e.item);if(!it||it.g==='income')continue;m[it.id]=(m[it.id]||0)+(+e.amt||0)}
   const rows=Object.entries(m).map(([id,a])=>({it:byId(id),a})).sort((x,y)=>y.a-x.a);
   if(rows.length>7){const rest=rows.splice(6);rows.push({it:{name:'Everything else',g:'spend'},a:rest.reduce((t,x)=>t+x.a,0),other:1})}
   return rows;
@@ -380,7 +382,27 @@ function vWeek(){
 }
 
 /* ---------- month ---------- */
+function vYear(){
+  const y=S.ym.slice(0,4),Ms=Array.from({length:12},(_,i)=>`${y}-${pad(i+1)}`);
+  const inM=Ms.map(m=>actG('income',m)),outM=Ms.map(m=>outW(m));
+  const inc=inM.reduce((a,b)=>a+b,0),out=outM.reduce((a,b)=>a+b,0),left=inc-out;
+  const used=Ms.filter((m,i)=>inM[i]||outM[i]);const n=used.length||1;
+  const mx=Math.max(1,...inM,...outM);
+  let big=-1;outM.forEach((o,i)=>{if(big<0||o>outM[big])big=i});
+  const debtPaid=Ms.reduce((a,m)=>a+actG('debts',m),0),saved=Ms.reduce((a,m)=>a+actG('save',m),0);
+  const hero=`<section class="hero"><div class="lbl">${y} so far</div><div class="big ${left<0?'neg':''}">${money(Math.abs(left))}</div><p class="say">${left<0?'more went out than came in':'left over'} across ${used.length} month${used.length===1?'':'s'} with entries.</p>
+   <div class="io"><div class="in"><span>${svg('income')}Money in</span><b>${money(inc)}</b></div><div class="out"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></svg>Money out</span><b>${money(out)}</b></div><div><span>${svg('piggy')}Left</span><b>${money(left)}</b></div></div></section>`;
+  const facts=[['Average in a month',money(inc/n),'income'],['Average out a month',money(out/n),'spend'],['Debt paid off',money(debtPaid),'debts'],['Put into savings',money(saved),'save']];
+  const tiles=`<div class="tiles">${facts.map(([l,v,g])=>`<div class="tile"><div class="top" style="color:${col(g)}">${svg(g)}<span style="color:var(--ink)">${l}</span></div><div class="big amt">${v}</div></div>`).join('')}${outM[big]?`<div class="tile"><div class="top" style="color:var(--red)">${svg('month')}<span style="color:var(--ink)">Biggest spending month</span></div><div class="big">${MONTHS[big]}</div><div class="mt">${money(outM[big])} out</div></div>`:''}</div>`;
+  const trend=`<section class="card"><h2>Month by month</h2><p class="note">Green is money in, red is money out. Tap a month to open it.</p>${Ms.map((m,i)=>`<button class="wk" data-gomonth="${m}" style="width:100%;border:0;background:none;padding:6px 0;min-height:0;text-align:left"><span>${MS[i]}</span><div class="bars"><span style="width:${inM[i]/mx*100}%;background:var(--income);min-width:${inM[i]?4:0}px"></span><span style="width:${outM[i]/mx*100}%;background:var(--red);min-width:${outM[i]?4:0}px"></span></div><span class="amt ${inM[i]-outM[i]<0?'over':''}" style="font-weight:600">${inM[i]||outM[i]?(inM[i]-outM[i]<0?'−':'+')+money(Math.abs(inM[i]-outM[i])):''}</span></button>`).join('')}</section>`;
+  const brk=`<section class="card"><h2>Where your money went in ${y}</h2>${donut(spendBreak(y))}</section>`;
+  const head=`<tr><th>Group</th>${MS.map(m=>`<th>${m}</th>`).join('')}<th>Total</th></tr>`;
+  const rows=GROUPS.map(g=>{const v=Ms.map(m=>actG(g.k,m));return `<tr><td>${g.n}</td>${v.map(x=>`<td>${x?money(x):''}</td>`).join('')}<td>${money(v.reduce((a,b)=>a+b,0))}</td></tr>`}).join('');
+  const tbl=`<section class="card"><h2>${y} in numbers</h2><div class="scroll"><table>${head}${rows}<tr class="tot"><td>Left over</td>${Ms.map((m,i)=>`<td class="${inM[i]-outM[i]<0?'over':''}">${inM[i]||outM[i]?money(inM[i]-outM[i]):''}</td>`).join('')}<td class="${left<0?'over':''}">${money(left)}</td></tr></table></div></section>`;
+  return hero+tiles+trend+brk+tbl;
+}
 function vMonth(){
+  if(S.mv==='year')return mvToggle()+vYear();
   const n=weeksIn(S.ym),W=Array.from({length:n},(_,i)=>i+1);
   const inc=actG('income',S.ym),out=outW(S.ym),pInc=planG('income',S.ym),pOut=OUT.reduce((a,g)=>a+planG(g,S.ym),0);
   const mx=Math.max(1,...GROUPS.map(g=>Math.max(actG(g.k,S.ym),planG(g.k,S.ym))));
@@ -394,8 +416,9 @@ function vMonth(){
   const wmax=Math.max(1,...W.map(w=>Math.max(actG('income',S.ym,w),outW(S.ym,w))));
   const trend=`<section class="card"><h2>Week by week</h2><p class="note">Green is money in, red is money out.</p>${W.map(w=>{const i=actG('income',S.ym,w),o=outW(S.ym,w);return `<div class="wk"><span>Wk ${w}</span><div class="bars"><span style="width:${i/wmax*100}%;background:var(--income);min-width:${i?4:0}px"></span><span style="width:${o/wmax*100}%;background:var(--red);min-width:${o?4:0}px"></span></div><span class="amt ${i-o<0?'over':''}" style="font-weight:600">${i-o<0?'−':'+'}${money(Math.abs(i-o))}</span></div>`}).join('')}</section>`;
   const brk=`<section class="card"><h2>Where your money went this month</h2>${donut(spendBreak(S.ym,0))}</section>`;
-  return sum+trend+brk+tables;
+  return mvToggle()+sum+trend+brk+tables;
 }
+function mvToggle(){return `<div style="display:flex;justify-content:center;margin-bottom:12px"><div class="seg" style="background:var(--card)"><button class="${S.mv!=='year'?'on':''}" data-mv="month" style="min-width:110px">Month</button><button class="${S.mv==='year'?'on':''}" data-mv="year" style="min-width:110px">Year</button></div></div>`}
 
 /* ---------- debts / savings ---------- */
 function vDebts(){
@@ -485,8 +508,10 @@ document.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b||b.closest('#sheet'))return;
   if(b.dataset.wk){S.wk=+b.dataset.wk;render();return}
   if(b.dataset.tab){S.tab=b.dataset.tab;try{localStorage.setItem('bp-tab',S.tab)}catch(x){}render();scrollTo(0,0);return}
-  if(b.id==='prev'||b.id==='next'){const[y,m]=S.ym.split('-').map(Number);const d=new Date(y,m-1+(b.id==='next'?1:-1),1);S.ym=`${d.getFullYear()}-${pad(d.getMonth()+1)}`;S.wk=S.ym===todayStr.slice(0,7)?wkOf(todayStr):1;render();return}
+  if(b.id==='prev'||b.id==='next'){const[y,m]=S.ym.split('-').map(Number);const st=S.tab==='month'&&S.mv==='year'?12:1;const d=new Date(y,m-1+(b.id==='next'?st:-st),1);S.ym=`${d.getFullYear()}-${pad(d.getMonth()+1)}`;S.wk=S.ym===todayStr.slice(0,7)?wkOf(todayStr):1;render();return}
   if(b.dataset.dm){S.dm=b.dataset.dm;render();return}
+  if(b.dataset.mv){S.mv=b.dataset.mv;render();return}
+  if(b.dataset.gomonth){S.ym=b.dataset.gomonth;S.wk=S.ym===todayStr.slice(0,7)?wkOf(todayStr):1;S.mv='month';render();scrollTo(0,0);return}
   if(b.dataset.af!==undefined&&b.closest('.seg')){S.af=b.dataset.af;render();return}
   if(b.dataset.idea){const g=b.dataset.ig;S.items.push({id:rid(),g,name:b.dataset.idea,plan:0,freq:'none',due:0,...(g==='debts'||g==='save'?{bal:0,since:todayStr}:{})});saveItems();return}
   if(b.dataset.open){S.open=S.open===b.dataset.open?'':b.dataset.open;render();return}
