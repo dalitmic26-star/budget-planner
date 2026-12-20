@@ -207,7 +207,7 @@ footer{padding:8px 0 20px;text-align:center}
 <div class="banner" id="banner"></div>
 <div class="weeks" id="weeks"></div>
 <main id="view"></main>
-<footer class="note">Saved on this phone only. Back it up in Setup now and then.</footer>
+<footer class="note">Saved on this phone only. Back it up in Setup now and then.<br>App version 6</footer>
 </div>
 
 <button id="fab" class="pri" aria-label="Add money in or out"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add</button>
@@ -558,7 +558,11 @@ function restore(txt){let d;try{d=JSON.parse(txt.trim())}catch(e){return 'That t
 try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(validData(d)){S.items=d.items;S.months=cleanMonths(d.months)}}catch(e){}
 render();
 try{navigator.storage?.persist?.()}catch(e){}
-if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+if('serviceWorker' in navigator){
+  const had=!!navigator.serviceWorker.controller;let reloaded=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!reloaded){reloaded=true;location.reload()}});
+  addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{reg.update();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reg.update().catch(()=>{})})}).catch(()=>{}));
+}
 }
 </script>
 </body>
