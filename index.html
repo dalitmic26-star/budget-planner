@@ -159,7 +159,7 @@ footer{padding:8px 0 20px;text-align:center}
 .io div{background:#1d2226;border-radius:14px;padding:10px 12px}
 .io span{display:flex;align-items:center;gap:4px;font-size:13px;color:#aab3bb}
 .io span svg{width:16px;height:16px}
-.io b{display:block;font-family:"Inter Tight";font-size:clamp(17px,5vw,22px);margin-top:2px;white-space:nowrap}
+.io b{display:block;font-family:"Inter Tight";font-size:clamp(15px,4.3vw,21px);margin-top:2px;white-space:nowrap}
 .io .in b{color:#38d9a9}.io .out b{color:#ff8a80}
 .flow{display:grid;gap:6px}
 .flow .lane{display:grid;grid-template-columns:2.6em minmax(0,1fr);gap:8px;align-items:center;font-size:12px;color:#aab3bb}
@@ -207,7 +207,7 @@ footer{padding:8px 0 20px;text-align:center}
 <div class="banner" id="banner"></div>
 <div class="weeks" id="weeks"></div>
 <main id="view"></main>
-<footer class="note">Saved on this phone only. Back it up in Setup now and then.<br>App version 6</footer>
+<footer class="note">Saved on this phone only. Back it up in Setup now and then.<br>App version 7</footer>
 </div>
 
 <button id="fab" class="pri" aria-label="Add money in or out"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add</button>
@@ -349,18 +349,20 @@ function stillDue(){
   return list;
 }
 function vWeek(){
-  const inc=actG('income',S.ym,S.wk),out=outW(S.ym,S.wk),left=inc-out;
+  const inc=actG('income',S.ym,S.wk),out=outW(S.ym,S.wk),wnet=inc-out;
+  let carry=0;for(let w=1;w<S.wk;w++)carry+=actG('income',S.ym,w)-outW(S.ym,w);
+  const left=carry+wnet,lastWk=S.wk===weeksIn(S.ym);
   const due=stillDue(),dueAmt=due.reduce((a,d)=>a+d.left,0);
   const when=isNowWeek()?'this week':`in week ${S.wk}`;
-  let say=left>=0?`Money in was ${money(inc)} and money out was ${money(out)}, so you have ${money(left)} left.`:`You spent ${money(-left)} more than came in ${when}.`;
+  let say=(S.wk>1?`You started week ${S.wk} with ${carry<0?'minus ':''}${money(Math.abs(carry))} left from earlier weeks. `:'')+`${money(inc)} came in and ${money(out)} went out ${when}, so you have ${left<0?'minus ':''}${money(Math.abs(left))} left for ${MONTHS[+S.ym.slice(5)-1]}${lastWk||isNowWeek()?'. This is the same as the Month tab.':' by the end of this week.'}`;
   if(dueAmt>0)say+=` ${money(dueAmt)} of bills ${isNowWeek()?'are still due':'were not marked paid'}.`;
-  const base=Math.max(inc,out)||1;
+  const cin=Math.max(0,carry),base=Math.max(cin+inc,out)||1;
   const segs=OUT.map(g=>{const a=actG(g,S.ym,S.wk);return a?`<span style="width:${a/base*100}%;background:${col(g)}"></span>`:''}).join('');
   const leg=OUT.filter(g=>actG(g,S.ym,S.wk)).map(g=>`<span><i style="background:${col(g)}"></i>${GROUPS.find(x=>x.k===g).s} ${money(actG(g,S.ym,S.wk))}</span>`).join('');
-  const hero=`<section class="hero"><div class="lbl">${left<0?'Over by':'Left to spend'} ${when}</div><div class="big ${left<0?'neg':''}">${money(Math.abs(left))}</div>
-    <div class="io"><div class="in"><span>${svg('income')}Money in</span><b>${money(inc)}</b></div><div class="out"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></svg>Money out</span><b>${money(out)}</b></div><div><span>${svg('piggy')}Left</span><b>${money(left)}</b></div></div>
-    <div class="flow" role="img" aria-label="Money in compared with money out"><div class="lane"><span>In</span><div class="bar"><span style="width:${inc/base*100}%;background:var(--income)"></span></div></div><div class="lane"><span>Out</span><div class="bar">${segs}${left>0?`<span class="left" style="width:${left/base*100}%"></span>`:''}</div></div></div>
-    ${leg?`<div class="legend">${leg}${left>0?'<span><i class="left" style="background:#3a4046"></i>Left</span>':''}</div>`:''}
+  const hero=`<section class="hero"><div class="lbl">${left<0?'Over by':'Left to spend'} in ${MONTHS[+S.ym.slice(5)-1]}${isNowWeek()||lastWk?'':` (to end of week ${S.wk})`}</div><div class="big ${left<0?'neg':''}">${money(Math.abs(left))}</div>
+    <div class="io"><div><span>${svg('piggy')}${S.wk>1?'From earlier weeks':'Start of month'}</span><b>${money(carry)}</b></div><div class="in"><span>${svg('income')}In ${when}</span><b>${money(inc)}</b></div><div class="out"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></svg>Out ${when}</span><b>${money(out)}</b></div></div>
+    <div class="flow" role="img" aria-label="Money available compared with money out"><div class="lane"><span>In</span><div class="bar">${cin?`<span style="width:${cin/base*100}%;background:#5c940d"></span>`:''}<span style="width:${inc/base*100}%;background:var(--income)"></span></div></div><div class="lane"><span>Out</span><div class="bar">${segs}${left>0?`<span class="left" style="width:${left/base*100}%"></span>`:''}</div></div></div>
+    <div class="legend">${cin?'<span><i style="background:#5c940d"></i>From earlier weeks</span>':''}${inc?'<span><i style="background:var(--income)"></i>In this week</span>':''}${leg}${left>0?'<span><i class="left" style="background:#3a4046"></i>Left</span>':''}</div>
     <p class="say" style="margin:12px 0 0">${say}</p></section>`;
   const dueHtml=due.length?due.map(d=>`<div class="due"><span class="dot" style="background:${col(d.g)}">${svg(iconFor(d.i))}</span><div class="grow"><div class="nm">${esc(d.i.name)}${d.i.guess?'<span class="tag">check</span>':''}</div><div class="mt">${money(d.left)}${d.i.freq==='month'?' this month':d.i.freq==='fortnight'?' this fortnight':' this week'}</div></div><button class="sm" data-pay="${esc(d.i.id)}" data-amt="${d.left}">Paid</button></div>`).join('')
     :`<div class="alldone"><span class="dot" style="background:var(--income)">${svg('check')}</span>Nothing left to pay ${when}.</div>`;

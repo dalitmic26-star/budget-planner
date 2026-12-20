@@ -1,5 +1,5 @@
 // Keeps the app working offline. Bump VERSION when the app files change.
-const VERSION = 'budget-v6';
+const VERSION = 'budget-v7';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
