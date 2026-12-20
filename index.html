@@ -298,14 +298,16 @@ const items=g=>S.items.filter(i=>i.g===g);
 const byId=id=>S.items.find(i=>i.id===id);
 const allEntries=()=>Object.values(S.months).flat();
 const monthEntries=ym=>S.months[ym]||[];
-function planWeek(it,ym,w){if(w>weeksIn(ym))return 0;const p=+it.plan||0;if(it.freq==='week')return p;if(it.freq==='month'&&+it.due===w)return p;return 0}
-function planMonth(it,ym){const p=+it.plan||0;if(it.freq==='week')return p*weeksIn(ym);if(it.freq==='month')return p;return 0}
+function fnCount(it,ym,d1,d2){const st=it.start||it.since;if(!/^\d{4}-\d{2}-\d{2}$/.test(st||''))return 0;const[y,m]=ym.split('-').map(Number);const a=new Date(y,m-1,d1),b=new Date(y,m-1,d2),s0=new Date(+st.slice(0,4),+st.slice(5,7)-1,+st.slice(8,10));
+  const DAY=864e5,k0=Math.ceil(Math.round((a-s0)/DAY)/14);let n=0;for(let k=k0;;k++){const d=new Date(s0.getFullYear(),s0.getMonth(),s0.getDate()+14*k);if(d>b)break;if(d>=a)n++}return n}
+function planWeek(it,ym,w){if(w>weeksIn(ym))return 0;const p=+it.plan||0;if(it.freq==='week')return p;if(it.freq==='month'&&+it.due===w)return p;if(it.freq==='fortnight')return p*fnCount(it,ym,w*7-6,Math.min(w*7,daysIn(ym)));return 0}
+function planMonth(it,ym){const p=+it.plan||0;if(it.freq==='week')return p*weeksIn(ym);if(it.freq==='month')return p;if(it.freq==='fortnight')return p*fnCount(it,ym,1,daysIn(ym));return 0}
 function actual(id,ym,w){return monthEntries(ym).filter(e=>e.item===id&&(!w||wkOf(e.date)===w)).reduce((a,e)=>a+(+e.amt||0),0)}
 function sumG(g,ym,w,fn){return items(g).reduce((a,i)=>a+fn(i,ym,w),0)}
 const actG=(g,ym,w)=>sumG(g,ym,w,(i,y,ww)=>actual(i.id,y,ww));
 const planG=(g,ym,w)=>sumG(g,ym,w,(i,y,ww)=>ww?planWeek(i,y,ww):planMonth(i,y));
 function paidSince(it){const from=it.since||'0000';return allEntries().filter(e=>e.item===it.id&&e.date>=from).reduce((a,e)=>a+(+e.amt||0),0)}
-function monthly(it){const p=+it.plan||0;return it.freq==='week'?p*52/12:it.freq==='month'?p:0}
+function monthly(it){const p=+it.plan||0;return it.freq==='week'?p*52/12:it.freq==='fortnight'?p*26/12:it.freq==='month'?p:0}
 const outW=(ym,w)=>OUT.reduce((a,g)=>a+actG(g,ym,w),0);
 const dLabel=d=>`${+d.slice(8,10)} ${MS[+d.slice(5,7)-1]}`;
 
@@ -358,7 +360,7 @@ function vWeek(){
     <div class="flow" role="img" aria-label="Money in compared with money out"><div class="lane"><span>In</span><div class="bar"><span style="width:${inc/base*100}%;background:var(--income)"></span></div></div><div class="lane"><span>Out</span><div class="bar">${segs}${left>0?`<span class="left" style="width:${left/base*100}%"></span>`:''}</div></div></div>
     ${leg?`<div class="legend">${leg}${left>0?'<span><i class="left" style="background:#3a4046"></i>Left</span>':''}</div>`:''}
     <p class="say" style="margin:12px 0 0">${say}</p></section>`;
-  const dueHtml=due.length?due.map(d=>`<div class="due"><span class="dot" style="background:${col(d.g)}">${svg(iconFor(d.i))}</span><div class="grow"><div class="nm">${esc(d.i.name)}${d.i.guess?'<span class="tag">check</span>':''}</div><div class="mt">${money(d.left)}${d.i.freq==='month'?' this month':' this week'}</div></div><button class="sm" data-pay="${esc(d.i.id)}" data-amt="${d.left}">Paid</button></div>`).join('')
+  const dueHtml=due.length?due.map(d=>`<div class="due"><span class="dot" style="background:${col(d.g)}">${svg(iconFor(d.i))}</span><div class="grow"><div class="nm">${esc(d.i.name)}${d.i.guess?'<span class="tag">check</span>':''}</div><div class="mt">${money(d.left)}${d.i.freq==='month'?' this month':d.i.freq==='fortnight'?' this fortnight':' this week'}</div></div><button class="sm" data-pay="${esc(d.i.id)}" data-amt="${d.left}">Paid</button></div>`).join('')
     :`<div class="alldone"><span class="dot" style="background:var(--income)">${svg('check')}</span>Nothing left to pay ${when}.</div>`;
   const rows=spendBreak(S.ym,S.dm==='month'?0:S.wk);
   const chart=`<section class="card"><div class="chead"><h2>Where your money went</h2><div class="seg"><button class="${S.dm!=='month'?'on':''}" data-dm="week">Week</button><button class="${S.dm==='month'?'on':''}" data-dm="month">Month</button></div></div>${donut(rows)}</section>`;
@@ -423,8 +425,8 @@ function vSetup(){
     const rows=items(g.k).map(i=>`<tr data-id="${esc(i.id)}">
       <td data-l="Name"><div style="display:flex;gap:8px;align-items:center"><span class="dot" style="background:${col(g.k)};width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:#fff;flex:none">${svg(iconFor(i))}</span><input data-f="name" value="${esc(i.name)}"></div></td>
       <td data-l="Planned ($)"><input data-f="plan" type="number" step="0.01" min="0" inputmode="decimal" value="${+i.plan||''}" placeholder="0"></td>
-      <td data-l="How often"><select data-f="freq">${opt(i.freq||'none',[['week','Every week'],['month','Once a month'],['none','No plan']])}</select></td>
-      <td data-l="Due"><select data-f="due">${opt(+i.due||0,[[0,'Any week'],[1,'Week 1'],[2,'Week 2'],[3,'Week 3'],[4,'Week 4'],[5,'Week 5']])}</select></td>
+      <td data-l="How often"><select data-f="freq">${opt(i.freq||'none',[['week','Every week'],['fortnight','Every fortnight'],['month','Once a month'],['none','No plan']])}</select></td>
+      ${i.freq==='fortnight'?`<td data-l="Any payment date"><input data-f="start" type="date" value="${esc(i.start||'')}"></td>`:`<td data-l="Due"><select data-f="due">${opt(+i.due||0,[[0,'Any week'],[1,'Week 1'],[2,'Week 2'],[3,'Week 3'],[4,'Week 4'],[5,'Week 5']])}</select></td>`}
       ${bal?`<td data-l="${g.k==='debts'?'Balance owed':'Starting balance'}"><input data-f="bal" type="number" step="0.01" inputmode="decimal" value="${+i.bal||''}" placeholder="0"></td><td data-l="As of"><input data-f="since" type="date" value="${esc(i.since||'')}"></td>`:''}
       ${g.k==='save'?`<td data-l="Goal"><input data-f="goal" type="number" step="0.01" min="0" inputmode="decimal" value="${+i.goal||''}" placeholder="0"></td>`:''}
       <td class="acts">${i.guess?'<button class="sm" data-ok="1">Looks right</button>':''}<button class="x" data-rm="1" aria-label="Remove ${esc(i.name)}">✕</button></td></tr>`).join('');
@@ -508,7 +510,7 @@ $('view').addEventListener('change',e=>{
   const it=byId(tr.dataset.id);if(!it)return;
   let v=e.target.value;if(['plan','bal','goal','due'].includes(f))v=Math.round((parseFloat(v)||0)*100)/100;
   if(f==='name'&&!v.trim())return;
-  it[f]=v;if(f==='bal'&&!it.since)it.since=todayStr;
+  it[f]=v;if(f==='bal'&&!it.since)it.since=todayStr;if(f==='freq'&&v==='fortnight'&&!it.start)it.start=todayStr;
   saveItems();
 });
 
