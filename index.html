@@ -208,7 +208,7 @@ footer{padding:8px 0 20px;text-align:center}
 <div class="banner" id="banner"></div>
 <div class="weeks" id="weeks"></div>
 <main id="view"></main>
-<footer class="note">Saved on this phone only. Back it up in Setup now and then.<br>App version 8</footer>
+<footer class="note">Saved on this phone only. Back it up in Setup now and then.<br>App version 9</footer>
 </div>
 
 <button id="fab" class="pri" aria-label="Add money in or out"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add</button>
@@ -519,7 +519,16 @@ function vSave(){
   const tot=ss.reduce((a,i)=>a+(+i.bal||0)+paidSince(i),0);
   const cards=ss.map(i=>{const b=(+i.bal||0)+paidSince(i),goal=+i.goal||0,pct=goal?Math.min(100,b/goal*100):0;
     return `<section class="card dcard"><h3>${esc(i.name)}</h3><div class="big amt">${money(b)}</div><div class="note">${goal?`${Math.round(pct)}% of your ${money(goal)} goal`:'No goal yet. Add one in Setup.'}</div>${goal?`<div class="track"><div class="fill" style="width:${pct}%;background:var(--save)"></div></div>`:''}</section>`}).join('');
-  return `<section class="hero"><div class="lbl">Total saved</div><div class="big">${money(tot)}</div><p class="say">Everything you log under Savings adds to that fund.</p></section><div class="grid2">${cards}</div>`;
+  return `<section class="hero"><div class="lbl">Total saved</div><div class="big">${money(tot)}</div><p class="say">Everything you log under Savings adds to that fund.</p></section><div class="grid2">${cards}</div>
+  <section class="card"><h3>Add a savings category</h3><p class="note">Use one for each person or each thing you are saving for.</p><div class="frow" style="margin-bottom:0"><div><label for="sv-name">Name</label><input id="sv-name" type="text" maxlength="40" autocomplete="off" enterkeyhint="done"></div><div style="align-self:end"><button class="pri" data-addsave="1">Add</button></div></div><p class="over" id="sv-err" role="alert"></p></section>`;
+}
+
+function addSave(){
+  const el=$('sv-name'),name=el.value.trim();
+  const err=!name?'Type a name first.':items('save').some(i=>i.name.trim().toLowerCase()===name.toLowerCase())?'You already have a savings category with that name.':'';
+  if(err){$('sv-err').textContent=err;return}
+  el.blur();
+  S.items.push({id:rid(),g:'save',name,plan:0,freq:'none',due:0,bal:0,since:todayStr});saveItems();
 }
 
 /* ---------- setup ---------- */
@@ -607,6 +616,7 @@ document.addEventListener('click',async e=>{
   if(b.dataset.gomonth){S.ym=b.dataset.gomonth;S.wk=S.ym===todayStr.slice(0,7)?wkOf(todayStr):1;S.mv='month';render();scrollTo(0,0);return}
   if(b.dataset.af!==undefined&&b.closest('.seg')){S.af=b.dataset.af;render();return}
   if(b.dataset.idea){const g=b.dataset.ig;S.items.push({id:rid(),g,name:b.dataset.idea,plan:0,freq:'none',due:0,...(g==='debts'||g==='save'?{bal:0,since:todayStr}:{})});saveItems();return}
+  if(b.dataset.addsave){addSave();return}
   if(b.dataset.open){S.open=S.open===b.dataset.open?'':b.dataset.open;render();return}
   if(b.dataset.pay){const it=byId(b.dataset.pay);if(!it)return;const date=isNowWeek()?todayStr:`${S.ym}-${pad(Math.min(daysIn(S.ym),S.wk*7-6))}`;addEntry({id:rid(),item:it.id,amt:Math.round(+b.dataset.amt*100)/100,date,note:''});return}
   if(b.dataset.del){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Delete?';b.style.width='auto';b.style.color='var(--red)';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='✕';b.style.width='';b.style.color=''}},4000);return}delEntry(b.dataset.ym,b.dataset.del);return}
@@ -623,6 +633,7 @@ document.addEventListener('click',async e=>{
     if(b.dataset.sure){S.items=S.items.filter(i=>i!==it);saveItems()}else{b.dataset.sure='1';b.textContent='Remove?';b.style.width='auto';b.style.color='var(--red)';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='✕';b.style.width='';b.style.color=''}},4000)}return}
   if(tr&&b.dataset.ok){const it=byId(tr.dataset.id);if(it){delete it.guess;saveItems()}}
 });
+$('view').addEventListener('keydown',e=>{if(e.target.id==='sv-name'&&e.key==='Enter'){e.preventDefault();addSave()}});
 $('view').addEventListener('change',e=>{
   const pf=e.target.dataset.p;
   if(pf){if(pf==='own')S.planner.own=Math.max(0,Math.round((parseFloat(e.target.value)||0)*100)/100);else S.planner.start=isDate(e.target.value)?e.target.value:'';persist();render();return}
