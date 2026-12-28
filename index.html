@@ -168,6 +168,7 @@ footer{padding:8px 0 20px;text-align:center}
 .flow .left{background:repeating-linear-gradient(135deg,#3a4046 0 4px,#2a2f34 4px 8px)}
 .seg{display:inline-flex;background:var(--bg);border-radius:10px;padding:3px;gap:2px}
 .seg button{min-height:32px;border:0;background:none;font-size:13px;padding:0 12px;border-radius:8px}
+.spans{display:flex;background:var(--card);margin-bottom:12px}.seg.spans button{flex:1;min-height:44px;font-size:15px;padding:0 4px}.seg.spans button.on{background:var(--debts);color:#fff}
 .seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.15)}
 .chead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
 .chead h2{margin:0}
@@ -207,7 +208,7 @@ footer{padding:8px 0 20px;text-align:center}
 <div class="banner" id="banner"></div>
 <div class="weeks" id="weeks"></div>
 <main id="view"></main>
-<footer class="note">Saved on this phone only. Back it up in Setup now and then.<br>App version 7</footer>
+<footer class="note">Saved on this phone only. Back it up in Setup now and then.<br>App version 8</footer>
 </div>
 
 <button id="fab" class="pri" aria-label="Add money in or out"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add</button>
@@ -291,7 +292,7 @@ const wkOf=d=>Math.ceil(+d.slice(8,10)/7);
 const rid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const isNowWeek=()=>S.ym===todayStr.slice(0,7)&&wkOf(todayStr)===S.wk;
 
-let S={ym:todayStr.slice(0,7),wk:wkOf(todayStr),tab:'week',items:[],months:{},open:'',lg:'spend',li:'',dm:'week',af:'',mv:'month'};
+let S={ym:todayStr.slice(0,7),wk:wkOf(todayStr),tab:'week',items:[],months:{},open:'',lg:'spend',li:'',dm:'week',af:'',mv:'month',dv:'list',planner:{n:6,own:0,start:''}};
 try{const t=localStorage.getItem('bp-tab');if(t&&TABS.some(x=>x[0]===t))S.tab=t}catch(e){}
 
 const items=g=>S.items.filter(i=>i.g===g);
@@ -423,7 +424,86 @@ function vMonth(){
 function mvToggle(){return `<div style="display:flex;justify-content:center;margin-bottom:12px"><div class="seg" style="background:var(--card)"><button class="${S.mv!=='year'?'on':''}" data-mv="month" style="min-width:110px">Month</button><button class="${S.mv==='year'?'on':''}" data-mv="year" style="min-width:110px">Year</button></div></div>`}
 
 /* ---------- debts / savings ---------- */
+/* Payment planner: what is left each fortnight, and what it does to the debts. Amounts inside plan() are in cents. */
+const SPANS=[[6,'3 months'],[13,'6 months'],[26,'1 year']];
+const toDate=s=>new Date(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10));
+const addDays=(s,n)=>{const d=toDate(s);d.setDate(d.getDate()+n);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
+const isDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'');
+const fullDate=s=>`${dLabel(s)} ${s.slice(0,4)}`;
+const perFn=it=>monthly(it)*12/26;
+/* An item with a plan uses the plan. An item without one uses the average of what was logged in the last 8 weeks. */
+function fnEstimate(){
+  const from=addDays(todayStr,-55),recent=allEntries().filter(e=>e.date>=from&&e.date<=todayStr);
+  const first=recent.reduce((a,e)=>e.date<a?e.date:a,todayStr);
+  const fns=Math.max(1,(Math.round((toDate(todayStr)-toDate(first))/864e5)+1)/14);
+  const o={};
+  for(const g of ['income','bills','spend','save']){let t=0,logged=false;
+    for(const i of items(g)){const p=perFn(i);if(p>0){t+=p;continue}
+      const a=recent.filter(e=>e.item===i.id).reduce((x,e)=>x+(+e.amt||0),0)/fns;if(a>0){t+=a;logged=true}}
+    o[g]={t,logged}}
+  o.left=o.income.t-o.bills.t-o.spend.t-o.save.t;
+  return o;
+}
+function firstPay(){
+  let st=S.planner.start;
+  if(!isDate(st)){const i=[...items('income'),...items('debts')].find(x=>x.freq==='fortnight'&&isDate(x.start));st=i?i.start:todayStr}
+  const gap=Math.round((toDate(todayStr)-toDate(st))/864e5);
+  if(gap>0)return addDays(st,Math.ceil(gap/14)*14);
+  return S.planner.start===st?st:addDays(st,-Math.floor(-gap/14)*14);
+}
+/* Debts with a balance get paid down. Debts with a regular payment but no balance only have that payment set aside. */
+function planDebts(){
+  return items('debts').map(i=>{const known=+i.bal>0;return {i,known,left:known?Math.max(0,Math.round((+i.bal-paidSince(i))*100)):0,reg:Math.round(perFn(i)*100)}}).filter(d=>d.known?d.left>0:d.reg>0);
+}
+function plan(amt,n){
+  const ds=planDebts(),rows=[];
+  for(let k=0;k<n;k++){
+    const due=ds.map(d=>d.known?Math.min(d.reg,d.left):d.reg),need=due.reduce((a,b)=>a+b,0);
+    const pay=need>amt?due.map(x=>Math.floor(x*amt/need)):due.slice();
+    let spare=amt-pay.reduce((a,b)=>a+b,0);
+    if(need>amt&&spare){pay[due.indexOf(Math.max(...due))]+=spare;spare=0}
+    const order=ds.map((d,x)=>x).filter(x=>ds[x].known).sort((a,b)=>ds[a].left-ds[b].left);
+    for(const x of order){const more=Math.min(spare,ds[x].left-pay[x]);pay[x]+=more;spare-=more}
+    ds.forEach((d,x)=>{if(d.known)d.left-=pay[x]});
+    rows.push({pay,total:pay.reduce((a,b)=>a+b,0),left:ds.reduce((a,d)=>a+d.left,0),after:ds.map(d=>d.left)});
+  }
+  return rows;
+}
+const dvToggle=()=>`<div style="display:flex;justify-content:center;margin-bottom:12px"><div class="seg" style="background:var(--card)"><button class="${S.dv!=='plan'?'on':''}" data-dv="list" style="min-width:110px">My debts</button><button class="${S.dv==='plan'?'on':''}" data-dv="plan" style="min-width:110px">Payment planner</button></div></div>`;
+function vPlanner(){
+  const ds=planDebts(),known=ds.filter(d=>d.known),est=fnEstimate(),auto=Math.max(0,Math.floor(est.left));
+  const own=S.planner.own,amt=own>0?own:auto,c=Math.round(amt*100),n=S.planner.n,span=SPANS.find(x=>x[0]===n)[1];
+  const owed=known.reduce((a,d)=>a+d.left,0),fixed=ds.filter(d=>!d.known).reduce((a,d)=>a+d.reg,0),reg=ds.reduce((a,d)=>a+(d.known?Math.min(d.reg,d.left):d.reg),0);
+  const unset=items('debts').filter(i=>!(+i.bal>0)&&!/^others?$/i.test(i.name.trim()));
+  const unsetNote=unset.length?`<p class="note" style="margin:10px 0 0">Not counted in the debt left because the balance is missing: ${unset.map(i=>esc(i.name)).join(', ')}. Add it in Setup. Any regular payment you set is still put aside.</p>`:'';
+  const seg=`<div class="seg spans" role="group" aria-label="How long to plan for">${SPANS.map(([k,l])=>`<button class="${k===n?'on':''}" data-span="${k}" aria-pressed="${k===n}">${l}</button>`).join('')}</div>`;
+  const start=firstPay(),rows=plan(c,n),end=rows[n-1],paid=owed-end.left;
+  const long=owed&&c?plan(c,1040):[],done=long.findIndex(r=>r.left===0),doneDate=done>=0?addDays(start,14*done):'';
+  const need=k=>Math.ceil((owed/k+fixed)/100);
+  let say;
+  if(!owed)say='Add what you owe on each debt in Setup to see your plan.';
+  else if(!amt)say=est.income.t?'Your bills, spending and savings use up all your income, so there is nothing left for debts yet. Lower a plan in Setup, or type your own amount below.':'Add your income in Setup to get an estimate, or type your own amount below.';
+  else if(done>=0&&done<n)say=`You would clear every debt by ${fullDate(doneDate)}.`;
+  else say=`You would still owe ${money(end.left/100)} after ${span}.${doneDate?` Keep going and you would be debt free around ${MONTHS[+doneDate.slice(5,7)-1]} ${doneDate.slice(0,4)}.`:''}`;
+  const pct=owed?(owed-end.left)/owed*100:0;
+  const hero=`<section class="hero"><div class="lbl">${own>0?'Your own amount':'You can pay about'}</div><div class="big">${money(amt)}</div><p class="say">every fortnight for ${span}</p>
+    <div class="io"><div><span>Owe now</span><b>${money(owed/100)}</b></div><div class="in"><span>You pay</span><b>${money(paid/100)}</b></div><div class="out"><span>Still owe</span><b>${money(end.left/100)}</b></div></div>
+    <div class="split" role="img" aria-label="${Math.round(pct)}% of your debt paid off"><span style="width:${pct}%;background:var(--income)"></span></div><p class="say" style="margin:12px 0 0">${say}</p></section>`;
+  const src=x=>x.logged?'<div class="note">includes your logged average</div>':'';
+  const how=`<section class="card"><h2>What you can pay</h2><div class="scroll"><table><tr><th>Each fortnight</th><th>Amount</th></tr><tr><td>Income${src(est.income)}</td><td>${money(est.income.t)}</td></tr>${[['bills','Bills'],['spend','Spending'],['save','Savings']].map(([g,l])=>`<tr><td>${l}${src(est[g])}</td><td>−${money(est[g].t)}</td></tr>`).join('')}<tr class="tot"><td>${est.left<0?'Short by':'Left for debts'}</td><td class="${est.left<0?'over':''}">${money(Math.abs(est.left))}</td></tr></table></div>
+    <div class="frow" style="margin-bottom:0"><div><label for="p-own">Or type your own amount</label><input id="p-own" data-p="own" type="number" min="0" step="1" inputmode="decimal" value="${own||''}" placeholder="${auto}"></div><div><label for="p-start">First payment</label><input id="p-start" data-p="start" type="date" value="${start}"></div></div>
+    ${own>0?'<button class="sm" data-useamt="0" style="margin-top:10px">Use the estimate</button>':''}
+    ${c&&reg>c?`<p class="over" style="margin:10px 0 0">This is less than your regular debt payments of ${money(reg/100)} a fortnight, so each debt gets a smaller share.</p>`:''}</section>`;
+  if(!owed)return seg+hero+how+(unsetNote?`<section class="card">${unsetNote}</section>`:'');
+  const cmp=`<section class="card"><h2>Compare the options</h2><div class="scroll"><table><tr><th>Time</th><th>Still owe</th><th>To clear it all</th></tr>${SPANS.map(([k,l])=>`<tr><td>${l}</td><td>${money(plan(c,k)[k-1].left/100)}</td><td>${money(need(k))}</td></tr>`).join('')}</table></div><p class="note" style="margin:10px 0">The last column is what you would need to pay every fortnight to owe nothing by the end.</p><button class="sm" data-useamt="${need(n)}">Try ${money(need(n))} for ${span}</button></section>`;
+  if(!c)return seg+hero+how+cmp;
+  const each=`<section class="card"><h2>Debt by debt</h2><div class="scroll"><table><tr><th>Debt</th><th>First payment</th><th>Still owe</th></tr>${ds.map((d,x)=>`<tr><td>${esc(d.i.name)}</td><td>${money(rows[0].pay[x]/100)}</td><td>${d.known?(end.after[x]?money(end.after[x]/100):'Paid off'):'Not set'}</td></tr>`).join('')}<tr class="tot"><td>Total</td><td>${money(rows[0].total/100)}</td><td>${money(end.left/100)}</td></tr></table></div><p class="note" style="margin:10px 0 0">Your regular payments come first. Anything extra goes to your smallest debt until it is gone, then the next one. Interest and late fees are not included, so the real time can be longer.</p>${unsetNote}</section>`;
+  const show=rows.filter((r,x)=>r.total>0&&(x===0||rows[x-1].left>0));
+  const sched=`<section class="card"><h2>Every payment</h2><div class="scroll"><table><tr><th>Date</th><th>Pay</th><th>Still owe</th>${ds.map(d=>`<th>${esc(d.i.name)}</th>`).join('')}</tr>${show.map((r,x)=>`<tr><td style="white-space:nowrap">${fullDate(addDays(start,14*x))}</td><td>${money(r.total/100)}</td><td>${money(r.left/100)}</td>${r.pay.map(v=>`<td>${v?money(v/100):''}</td>`).join('')}</tr>`).join('')}</table></div></section>`;
+  return seg+hero+how+cmp+each+sched;
+}
 function vDebts(){
+  if(S.dv==='plan')return dvToggle()+vPlanner();
   const ds=items('debts');
   const owed=ds.reduce((a,i)=>a+Math.max(0,(+i.bal||0)-paidSince(i)),0),start=ds.reduce((a,i)=>a+(+i.bal||0),0),paid=ds.reduce((a,i)=>a+Math.min(+i.bal||0,paidSince(i)),0);
   const cards=ds.map(i=>{const st=+i.bal||0,pd=paidSince(i),left=Math.max(0,st-pd),pct=st?Math.min(100,pd/st*100):0,mo=monthly(i);
@@ -432,7 +512,7 @@ function vDebts(){
     else if(left<=0)eta='Paid off. Well done.';
     else if(mo>0){const k=Math.ceil(left/mo),d=new Date(now.getFullYear(),now.getMonth()+k,1);eta=`Paid off around ${MONTHS[d.getMonth()]} ${d.getFullYear()} at ${money(mo)} a month.`}
     return `<section class="card dcard"><h3>${esc(i.name)}${i.guess?'<span class="tag">check</span>':''}</h3><div class="big amt">${money(left)}</div><div class="note">left to pay · ${Math.round(pct)}% done</div><div class="track"><div class="fill" style="width:${pct}%;background:var(--debts)"></div></div><p class="note" style="margin:8px 0 0">${eta}</p></section>`}).join('');
-  return `<section class="hero"><div class="lbl">Total debt left</div><div class="big">${money(owed)}</div><p class="say">You've paid off ${money(paid)} of ${money(start)} so far. Every payment you log under a debt comes off its balance.</p><div class="split"><span style="width:${start?paid/start*100:0}%;background:var(--income)"></span></div></section><div class="grid2">${cards}</div>`;
+  return dvToggle()+`<section class="hero"><div class="lbl">Total debt left</div><div class="big">${money(owed)}</div><p class="say">You've paid off ${money(paid)} of ${money(start)} so far. Every payment you log under a debt comes off its balance.</p><div class="split"><span style="width:${start?paid/start*100:0}%;background:var(--income)"></span></div></section><div class="grid2">${cards}</div>`;
 }
 function vSave(){
   const ss=items('save');
@@ -467,15 +547,20 @@ function vWelcome(){return `<section class="hero"><div class="big" style="font-s
 <h3 style="margin-top:20px">Or start fresh</h3><button data-blank="1">Start with a simple list</button></section>`}
 const VIEWS={week:vWeek,month:vMonth,debts:vDebts,save:vSave,setup:vSetup};
 
-let pend=false;
+let pend=false,down=false;
 function render(){
+  if(down){pend=true;return}
   renderTop();
   const v=$('view');
   if(v.contains(document.activeElement)&&document.activeElement.matches('input,select,textarea')){pend=true;return}
   pend=false;
   v.innerHTML=!S.items.length?vWelcome():VIEWS[S.tab]();
 }
-$('view').addEventListener('focusout',()=>setTimeout(()=>{if(pend&&!$('view').contains(document.activeElement))render()},0));
+/* Leaving a field redraws the page. Wait for a finger that is still down, or the button it is tapping disappears before the tap counts. */
+const flush=()=>{if(pend&&!down&&!$('view').contains(document.activeElement))render()};
+for(const t of ['pointerdown','mousedown'])addEventListener(t,()=>{down=true},true);
+for(const t of ['pointerup','pointercancel','mouseup'])addEventListener(t,()=>{down=false;setTimeout(flush,50)},true);
+$('view').addEventListener('focusout',()=>setTimeout(flush,0));
 
 /* ---------- log sheet ---------- */
 function renderSheet(){
@@ -512,6 +597,12 @@ document.addEventListener('click',async e=>{
   if(b.dataset.tab){S.tab=b.dataset.tab;try{localStorage.setItem('bp-tab',S.tab)}catch(x){}render();scrollTo(0,0);return}
   if(b.id==='prev'||b.id==='next'){const[y,m]=S.ym.split('-').map(Number);const st=S.tab==='month'&&S.mv==='year'?12:1;const d=new Date(y,m-1+(b.id==='next'?st:-st),1);S.ym=`${d.getFullYear()}-${pad(d.getMonth()+1)}`;S.wk=S.ym===todayStr.slice(0,7)?wkOf(todayStr):1;render();return}
   if(b.dataset.dm){S.dm=b.dataset.dm;render();return}
+  if(b.dataset.dv||b.dataset.span||b.dataset.useamt){
+    document.activeElement?.blur?.();
+    if(b.dataset.dv)S.dv=b.dataset.dv;
+    if(b.dataset.span){S.planner.n=+b.dataset.span;persist()}
+    if(b.dataset.useamt){S.planner.own=+b.dataset.useamt;persist()}
+    render();if(b.dataset.useamt)scrollTo(0,0);return}
   if(b.dataset.mv){S.mv=b.dataset.mv;render();return}
   if(b.dataset.gomonth){S.ym=b.dataset.gomonth;S.wk=S.ym===todayStr.slice(0,7)?wkOf(todayStr):1;S.mv='month';render();scrollTo(0,0);return}
   if(b.dataset.af!==undefined&&b.closest('.seg')){S.af=b.dataset.af;render();return}
@@ -519,9 +610,9 @@ document.addEventListener('click',async e=>{
   if(b.dataset.open){S.open=S.open===b.dataset.open?'':b.dataset.open;render();return}
   if(b.dataset.pay){const it=byId(b.dataset.pay);if(!it)return;const date=isNowWeek()?todayStr:`${S.ym}-${pad(Math.min(daysIn(S.ym),S.wk*7-6))}`;addEntry({id:rid(),item:it.id,amt:Math.round(+b.dataset.amt*100)/100,date,note:''});return}
   if(b.dataset.del){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Delete?';b.style.width='auto';b.style.color='var(--red)';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='✕';b.style.width='';b.style.color=''}},4000);return}delEntry(b.dataset.ym,b.dataset.del);return}
-  if(b.dataset.backup){const txt=JSON.stringify({app:'budget-planner',v:1,items:S.items,months:S.months});const ta=$('bk');ta.value=txt;ta.hidden=false;ta.select();
+  if(b.dataset.backup){const txt=JSON.stringify({app:'budget-planner',v:1,items:S.items,months:S.months,planner:S.planner});const ta=$('bk');ta.value=txt;ta.hidden=false;ta.select();
     try{await navigator.clipboard.writeText(txt);b.textContent='Copied'}catch(x){b.textContent='Select the text below and copy it'}return}
-  if(b.dataset.dl){const blob=new Blob([JSON.stringify({app:'budget-planner',v:1,items:S.items,months:S.months})],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`budget-backup-${todayStr}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);return}
+  if(b.dataset.dl){const blob=new Blob([JSON.stringify({app:'budget-planner',v:1,items:S.items,months:S.months,planner:S.planner})],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`budget-backup-${todayStr}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);return}
   if(b.dataset.blank){startBlank();return}
   if(b.dataset.restore){const t=$('rs').value;if(!t.trim()){$('rserr').textContent='Paste your backup first.';return}
     if(S.items.length&&!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again to replace everything';return}
@@ -533,6 +624,8 @@ document.addEventListener('click',async e=>{
   if(tr&&b.dataset.ok){const it=byId(tr.dataset.id);if(it){delete it.guess;saveItems()}}
 });
 $('view').addEventListener('change',e=>{
+  const pf=e.target.dataset.p;
+  if(pf){if(pf==='own')S.planner.own=Math.max(0,Math.round((parseFloat(e.target.value)||0)*100)/100);else S.planner.start=isDate(e.target.value)?e.target.value:'';persist();render();return}
   const f=e.target.dataset.f,tr=e.target.closest('tr[data-id]');if(!f||!tr)return;
   const it=byId(tr.dataset.id);if(!it)return;
   let v=e.target.value;if(['plan','bal','goal','due'].includes(f))v=Math.round((parseFloat(v)||0)*100)/100;
@@ -544,20 +637,21 @@ $('view').addEventListener('change',e=>{
 /* ---------- storage (on this phone) ---------- */
 const KEY='bp-data-v1';
 function showBanner(t){const b=$('banner');b.textContent=t;b.style.display=t?'block':'none'}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify({items:S.items,months:S.months}));showBanner('')}catch(e){showBanner('Your phone could not save that change. It may be out of storage space.')}}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify({items:S.items,months:S.months,planner:S.planner}));showBanner('')}catch(e){showBanner('Your phone could not save that change. It may be out of storage space.')}}
 function saveItems(){persist();render()}
 function addEntry(en){const ym=en.date.slice(0,7);S.months[ym]=[...monthEntries(ym),en];persist();render()}
 function delEntry(ym,id){S.months[ym]=monthEntries(ym).filter(e=>e.id!==id);persist();render()}
 function validData(d){return d&&Array.isArray(d.items)&&d.items.every(i=>i&&typeof i.id==='string'&&typeof i.name==='string'&&GROUPS.some(g=>g.k===i.g))&&d.months&&typeof d.months==='object'}
 function cleanMonths(m){const o={};for(const[k,v]of Object.entries(m||{}))if(/^\d{4}-\d{2}$/.test(k)&&Array.isArray(v))o[k]=v.filter(e=>e&&typeof e.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(e.date)&&typeof e.item==='string').map(e=>({id:String(e.id||rid()),item:e.item,amt:+e.amt||0,date:e.date,note:String(e.note||'')}));return o}
+function cleanPlanner(p){p=p&&typeof p==='object'?p:{};return {n:SPANS.some(x=>x[0]===p.n)?p.n:6,own:Math.max(0,+p.own||0),start:isDate(p.start)?p.start:''}}
 const STARTER=[['income','Pay'],['income','Others'],['bills','Rent',0,'week'],['bills','Phone'],['bills','Electricity'],['bills','Water'],['bills','Internet'],['bills','Others'],['debts','Credit card'],['debts','Others'],['spend','Groceries'],['spend','Fuel'],['spend','Dining out'],['spend','Entertainment'],['spend','Others'],['save','Emergency savings'],['save','Others']];
 function startBlank(){S.items=STARTER.map(([g,name,plan=0,freq='none'])=>({id:rid(),g,name,plan,freq,due:0,...(g==='debts'||g==='save'?{bal:0,since:todayStr}:{})}));S.months={};S.tab='setup';persist();render()}
 function restore(txt){let d;try{d=JSON.parse(txt.trim())}catch(e){return 'That text is not a backup. Copy it again and paste the whole thing.'}
   if(!validData(d))return 'That backup is missing parts. Copy it again.';
-  S.items=d.items.map(x=>({...x}));S.months=cleanMonths(d.months);S.tab='week';persist();render();return ''}
+  S.items=d.items.map(x=>({...x}));S.months=cleanMonths(d.months);S.planner=cleanPlanner(d.planner);S.tab='week';persist();render();return ''}
 
 /* ---------- boot ---------- */
-try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(validData(d)){S.items=d.items;S.months=cleanMonths(d.months)}}catch(e){}
+try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(validData(d)){S.items=d.items;S.months=cleanMonths(d.months);S.planner=cleanPlanner(d.planner)}}catch(e){}
 render();
 try{navigator.storage?.persist?.()}catch(e){}
 if('serviceWorker' in navigator){
