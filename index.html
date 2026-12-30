@@ -144,6 +144,7 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink);background:var(--bg)!i
 .mbar{display:grid;grid-template-columns:7.5em minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;font-size:15px}
 .mbar .track{margin:0;height:12px;position:relative}
 .mbar .plan{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.adds summary{cursor:pointer;color:var(--mute);font-size:14px;min-height:36px;display:list-item;padding-top:8px}
 .dcard .big{font-size:32px;margin:4px 0}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
 .set{width:100%}
@@ -208,7 +209,7 @@ footer{padding:8px 0 20px;text-align:center}
 <div class="banner" id="banner"></div>
 <div class="weeks" id="weeks"></div>
 <main id="view"></main>
-<footer class="note">Saved on this phone only. Back it up in Setup now and then.<br>App version 9</footer>
+<footer class="note">Saved on this phone only. Back it up in Setup now and then.<br>App version 10</footer>
 </div>
 
 <button id="fab" class="pri" aria-label="Add money in or out"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add</button>
@@ -219,6 +220,7 @@ footer{padding:8px 0 20px;text-align:center}
  <div class="inner">
   <div class="shead"><h2 id="shtitle" style="margin:0">What's it for?</h2><button class="x" id="close" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="gpick" id="gpick"></div>
+  <div id="lmode"></div>
   <div class="chips" id="chips"></div>
   <label for="a-amt">Amount</label>
   <input id="a-amt" class="bigamt" type="number" step="0.01" min="0" inputmode="decimal" placeholder="$0.00">
@@ -292,7 +294,7 @@ const wkOf=d=>Math.ceil(+d.slice(8,10)/7);
 const rid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const isNowWeek=()=>S.ym===todayStr.slice(0,7)&&wkOf(todayStr)===S.wk;
 
-let S={ym:todayStr.slice(0,7),wk:wkOf(todayStr),tab:'week',items:[],months:{},open:'',lg:'spend',li:'',dm:'week',af:'',mv:'month',dv:'list',planner:{n:6,own:0,start:''}};
+let S={ym:todayStr.slice(0,7),wk:wkOf(todayStr),tab:'week',items:[],months:{},open:'',lg:'spend',li:'',dm:'week',af:'',mv:'month',dv:'list',planner:{n:6,own:0,start:''},lm:'pay',pre:''};
 try{const t=localStorage.getItem('bp-tab');if(t&&TABS.some(x=>x[0]===t))S.tab=t}catch(e){}
 
 const items=g=>S.items.filter(i=>i.g===g);
@@ -308,6 +310,10 @@ function sumG(g,ym,w,fn){return items(g).reduce((a,i)=>a+fn(i,ym,w),0)}
 const actG=(g,ym,w)=>sumG(g,ym,w,(i,y,ww)=>actual(i.id,y,ww));
 const planG=(g,ym,w)=>sumG(g,ym,w,(i,y,ww)=>ww?planWeek(i,y,ww):planMonth(i,y));
 function paidSince(it){const from=it.since||'0000';return allEntries().filter(e=>e.item===it.id&&e.date>=from).reduce((a,e)=>a+(+e.amt||0),0)}
+/* New borrowing on a debt lives on the item as adds:[{id,amt,date,note}]. Like payments, it counts from the item's "as of" date. */
+const addsOf=it=>(Array.isArray(it.adds)?it.adds:[]).filter(a=>a.date>=(it.since||'0000')).sort((a,b)=>b.date.localeCompare(a.date));
+const debtTotal=it=>(+it.bal||0)+addsOf(it).reduce((a,x)=>a+(+x.amt||0),0);
+const debtLeft=it=>Math.max(0,debtTotal(it)-paidSince(it));
 function monthly(it){const p=+it.plan||0;return it.freq==='week'?p*52/12:it.freq==='fortnight'?p*26/12:it.freq==='month'?p:0}
 const outW=(ym,w)=>OUT.reduce((a,g)=>a+actG(g,ym,w),0);
 const dLabel=d=>`${+d.slice(8,10)} ${MS[+d.slice(5,7)-1]}`;
@@ -453,7 +459,7 @@ function firstPay(){
 }
 /* Debts with a balance get paid down. Debts with a regular payment but no balance only have that payment set aside. */
 function planDebts(){
-  return items('debts').map(i=>{const known=+i.bal>0;return {i,known,left:known?Math.max(0,Math.round((+i.bal-paidSince(i))*100)):0,reg:Math.round(perFn(i)*100)}}).filter(d=>d.known?d.left>0:d.reg>0);
+  return items('debts').map(i=>{const known=debtTotal(i)>0;return {i,known,left:known?Math.round(debtLeft(i)*100):0,reg:Math.round(perFn(i)*100)}}).filter(d=>d.known?d.left>0:d.reg>0);
 }
 function plan(amt,n){
   const ds=planDebts(),rows=[];
@@ -474,7 +480,7 @@ function vPlanner(){
   const ds=planDebts(),known=ds.filter(d=>d.known),est=fnEstimate(),auto=Math.max(0,Math.floor(est.left));
   const own=S.planner.own,amt=own>0?own:auto,c=Math.round(amt*100),n=S.planner.n,span=SPANS.find(x=>x[0]===n)[1];
   const owed=known.reduce((a,d)=>a+d.left,0),fixed=ds.filter(d=>!d.known).reduce((a,d)=>a+d.reg,0),reg=ds.reduce((a,d)=>a+(d.known?Math.min(d.reg,d.left):d.reg),0);
-  const unset=items('debts').filter(i=>!(+i.bal>0)&&!/^others?$/i.test(i.name.trim()));
+  const unset=items('debts').filter(i=>!(debtTotal(i)>0)&&!/^others?$/i.test(i.name.trim()));
   const unsetNote=unset.length?`<p class="note" style="margin:10px 0 0">Not counted in the debt left because the balance is missing: ${unset.map(i=>esc(i.name)).join(', ')}. Add it in Setup. Any regular payment you set is still put aside.</p>`:'';
   const seg=`<div class="seg spans" role="group" aria-label="How long to plan for">${SPANS.map(([k,l])=>`<button class="${k===n?'on':''}" data-span="${k}" aria-pressed="${k===n}">${l}</button>`).join('')}</div>`;
   const start=firstPay(),rows=plan(c,n),end=rows[n-1],paid=owed-end.left;
@@ -505,14 +511,16 @@ function vPlanner(){
 function vDebts(){
   if(S.dv==='plan')return dvToggle()+vPlanner();
   const ds=items('debts');
-  const owed=ds.reduce((a,i)=>a+Math.max(0,(+i.bal||0)-paidSince(i)),0),start=ds.reduce((a,i)=>a+(+i.bal||0),0),paid=ds.reduce((a,i)=>a+Math.min(+i.bal||0,paidSince(i)),0);
-  const cards=ds.map(i=>{const st=+i.bal||0,pd=paidSince(i),left=Math.max(0,st-pd),pct=st?Math.min(100,pd/st*100):0,mo=monthly(i);
+  const owed=ds.reduce((a,i)=>a+debtLeft(i),0),start=ds.reduce((a,i)=>a+debtTotal(i),0),paid=ds.reduce((a,i)=>a+Math.min(debtTotal(i),paidSince(i)),0);
+  const cards=ds.map(i=>{const st=debtTotal(i),pd=paidSince(i),left=debtLeft(i),adds=addsOf(i),pct=st?Math.min(100,pd/st*100):0,mo=monthly(i);
     let eta='No regular payment set.';
-    if(!st)eta='Balance not set yet. Add it in Setup.';
+    if(!st)eta='Balance not set yet. Add it in Setup, or tap Add debt.';
     else if(left<=0)eta='Paid off. Well done.';
     else if(mo>0){const k=Math.ceil(left/mo),d=new Date(now.getFullYear(),now.getMonth()+k,1);eta=`Paid off around ${MONTHS[d.getMonth()]} ${d.getFullYear()} at ${money(mo)} a month.`}
-    return `<section class="card dcard"><h3>${esc(i.name)}${i.guess?'<span class="tag">check</span>':''}</h3><div class="big amt">${money(left)}</div><div class="note">left to pay · ${Math.round(pct)}% done</div><div class="track"><div class="fill" style="width:${pct}%;background:var(--debts)"></div></div><p class="note" style="margin:8px 0 0">${eta}</p></section>`}).join('');
-  return dvToggle()+`<section class="hero"><div class="lbl">Total debt left</div><div class="big">${money(owed)}</div><p class="say">You've paid off ${money(paid)} of ${money(start)} so far. Every payment you log under a debt comes off its balance.</p><div class="split"><span style="width:${start?paid/start*100:0}%;background:var(--income)"></span></div></section><div class="grid2">${cards}</div>`;
+    return `<section class="card dcard"><h3>${esc(i.name)}${i.guess?'<span class="tag">check</span>':''}</h3><div class="big amt">${money(left)}</div><div class="note">left to pay · ${Math.round(pct)}% done</div><div class="track"><div class="fill" style="width:${pct}%;background:var(--debts)"></div></div><p class="note" style="margin:8px 0 0">${eta}</p>
+      ${adds.length?`<p style="margin:10px 0 0;font-size:14px;font-weight:600">Updated ${fullDate(adds[0].date)}: ${money(adds[0].amt)} added</p><details class="adds"><summary>Debt added (${adds.length})</summary>${adds.map(a=>`<div class="act"><div class="grow"><div>${fullDate(a.date)}</div>${a.note?`<div class="mt">${esc(a.note)}</div>`:''}</div><div class="amt" style="font-weight:600">+${money(a.amt)}</div><button class="x" data-del="${esc(a.id)}" data-debt="${esc(i.id)}" aria-label="Delete added debt of ${money(a.amt)}">✕</button></div>`).join('')}</details>`:''}
+      <button class="sm" data-adddebt="${esc(i.id)}" aria-label="Add debt to ${esc(i.name)}" style="margin-top:12px">Add debt</button></section>`}).join('');
+  return dvToggle()+`<section class="hero"><div class="lbl">Total debt left</div><div class="big">${money(owed)}</div><p class="say">You've paid off ${money(paid)} of ${money(start)} so far. Payments you log come off the balance. If you borrow more, tap Add debt and the balance goes up.</p><div class="split"><span style="width:${start?paid/start*100:0}%;background:var(--income)"></span></div></section><div class="grid2">${cards}</div>`;
 }
 function vSave(){
   const ss=items('save');
@@ -541,7 +549,7 @@ function vSetup(){
       <td data-l="Planned ($)"><input data-f="plan" type="number" step="0.01" min="0" inputmode="decimal" value="${+i.plan||''}" placeholder="0"></td>
       <td data-l="How often"><select data-f="freq">${opt(i.freq||'none',[['week','Every week'],['fortnight','Every fortnight'],['month','Once a month'],['none','No plan']])}</select></td>
       ${i.freq==='fortnight'?`<td data-l="Any payment date"><input data-f="start" type="date" value="${esc(i.start||'')}"></td>`:`<td data-l="Due"><select data-f="due">${opt(+i.due||0,[[0,'Any week'],[1,'Week 1'],[2,'Week 2'],[3,'Week 3'],[4,'Week 4'],[5,'Week 5']])}</select></td>`}
-      ${bal?`<td data-l="${g.k==='debts'?'Balance owed':'Starting balance'}"><input data-f="bal" type="number" step="0.01" inputmode="decimal" value="${+i.bal||''}" placeholder="0"></td><td data-l="As of"><input data-f="since" type="date" value="${esc(i.since||'')}"></td>`:''}
+      ${bal?`<td data-l="${g.k==='debts'?'Balance owed':'Starting balance'}"><input data-f="bal" type="number" step="0.01" inputmode="decimal" value="${+i.bal||''}" placeholder="0">${g.k==='debts'&&addsOf(i).length?`<div class="note" style="margin-top:4px">Plus ${money(debtTotal(i)-(+i.bal||0))} added since</div>`:''}</td><td data-l="As of"><input data-f="since" type="date" value="${esc(i.since||'')}"></td>`:''}
       ${g.k==='save'?`<td data-l="Goal"><input data-f="goal" type="number" step="0.01" min="0" inputmode="decimal" value="${+i.goal||''}" placeholder="0"></td>`:''}
       <td class="acts">${i.guess?'<button class="sm" data-ok="1">Looks right</button>':''}<button class="x" data-rm="1" aria-label="Remove ${esc(i.name)}">✕</button></td></tr>`).join('');
     return `<section class="card"><div class="ghead"><span class="dot" style="background:${col(g.k)};width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:#fff">${svg(g.k)}</span><h3>${g.n}</h3></div><table class="set">${rows}</table><p class="note" style="margin:12px 0 0">Tap an idea to add it, or add your own.</p><div class="ideas">${IDEAS[g.k].filter(n=>!items(g.k).some(i=>i.name.toLowerCase()===n.toLowerCase())).map(n=>`<button data-idea="${esc(n)}" data-ig="${g.k}">${svg(iconFor({name:n,g:g.k}))}${esc(n)}</button>`).join('')}<button data-addg="${g.k}">+ Your own</button></div></section>`}).join('');
@@ -572,14 +580,19 @@ for(const t of ['pointerup','pointercancel','mouseup'])addEventListener(t,()=>{d
 $('view').addEventListener('focusout',()=>setTimeout(flush,0));
 
 /* ---------- log sheet ---------- */
+const adding=()=>S.lg==='debts'&&S.lm==='add';
 function renderSheet(){
   $('gpick').innerHTML=GROUPS.map(g=>`<button class="${S.lg===g.k?'on':''}" data-lg="${g.k}" style="${S.lg===g.k?`background:${col(g.k)};border-color:${col(g.k)}`:`color:${col(g.k)}`}">${svg(g.k)}<span style="${S.lg===g.k?'':'color:var(--ink)'}">${g.s}</span></button>`).join('');
+  const add=adding();
+  $('lmode').innerHTML=S.lg==='debts'?`<div class="seg" role="group" aria-label="Paid or borrowed"><button class="${add?'':'on'}" data-lm="pay" aria-pressed="${!add}">I paid</button><button class="${add?'on':''}" data-lm="add" aria-pressed="${add}">I borrowed more</button></div><p class="note" style="margin:6px 0 12px">${add?'This goes on top of what you owe. It does not count as income or spending.':'This comes off what you owe.'}</p>`:'';
   $('chips').innerHTML=items(S.lg).map(i=>`<button class="${S.li===i.id?'on':''}" data-li="${esc(i.id)}" style="${S.li===i.id?`background:${col(S.lg)}`:''}">${svg(iconFor(i))}${esc(i.name)}</button>`).join('')||'<span class="note">No items here yet. Add some in Setup.</span>';
 }
+/* Clears an amount the app filled in from the plan, but never one the user typed. */
+function dropPre(){if(S.pre&&$('a-amt').value===S.pre)$('a-amt').value='';S.pre=''}
 function defaultDate(){$('a-date').value=isNowWeek()?todayStr:`${S.ym}-${pad(Math.min(daysIn(S.ym),S.wk*7-6))}`}
-function sheet(on,g,id){
+function sheet(on,g,id,lm){
   document.body.classList.toggle('sheet',on);
-  if(on){S.lg=g||S.lg;S.li=id||'';$('a-err').textContent='';defaultDate();renderSheet();}
+  if(on){S.lg=g||S.lg;S.li=id||'';S.lm=lm||'pay';dropPre();$('a-err').textContent='';defaultDate();renderSheet();}
 }
 $('fab').addEventListener('click',()=>sheet(true));
 $('close').addEventListener('click',()=>sheet(false));
@@ -588,16 +601,27 @@ addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.cont
 $('sheet').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.lg){S.lg=b.dataset.lg;S.li='';renderSheet();return}
-  if(b.dataset.li){S.li=b.dataset.li;const it=byId(S.li);if(it&&!$('a-amt').value){const p=planWeek(it,S.ym,S.wk)||(it.freq==='month'?+it.plan:0);if(p)$('a-amt').value=p}renderSheet();$('a-err').textContent='';return}
+  if(b.dataset.lm){S.lm=b.dataset.lm;if(S.lm==='add')dropPre();$('a-err').textContent='';renderSheet();return}
+  if(b.dataset.li){S.li=b.dataset.li;const it=byId(S.li);if(it&&!adding()&&!$('a-amt').value){const p=planWeek(it,S.ym,S.wk)||(it.freq==='month'?+it.plan:0);if(p){$('a-amt').value=p;S.pre=$('a-amt').value}}renderSheet();$('a-err').textContent='';return}
 });
 $('save').addEventListener('click',async()=>{
   const amt=parseFloat($('a-amt').value),date=$('a-date').value;
   if(!S.li){$('a-err').textContent='Tap what it was for first.';return}
   if(!(amt>0)){$('a-err').textContent='Type the amount.';$('a-amt').focus();return}
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){$('a-err').textContent='Pick a date.';return}
-  addEntry({id:rid(),item:S.li,amt:Math.round(amt*100)/100,date,note:$('a-note').value.trim()});
+  const en={id:rid(),amt:Math.round(amt*100)/100,date,note:$('a-note').value.trim()};
+  if(adding()){const err=addDebt(byId(S.li),en);if(err){$('a-err').textContent=err;return}}
+  else addEntry({...en,item:S.li});
   $('a-amt').value='';$('a-note').value='';sheet(false);
 });
+
+function addDebt(it,en){
+  if(!it)return 'Tap what it was for first.';
+  /* No balance yet: this is the first amount owed, so older payments must not eat into it. */
+  if(!(+it.bal>0)&&!(it.adds||[]).length)it.since=en.date;
+  else if(it.since&&en.date<it.since)return `Your balance for this debt is set as of ${fullDate(it.since)}. Pick that date or later.`;
+  it.adds=[...(it.adds||[]),en];S.tab='debts';S.dv='list';saveItems();return '';
+}
 
 /* ---------- events ---------- */
 document.addEventListener('click',async e=>{
@@ -616,10 +640,11 @@ document.addEventListener('click',async e=>{
   if(b.dataset.gomonth){S.ym=b.dataset.gomonth;S.wk=S.ym===todayStr.slice(0,7)?wkOf(todayStr):1;S.mv='month';render();scrollTo(0,0);return}
   if(b.dataset.af!==undefined&&b.closest('.seg')){S.af=b.dataset.af;render();return}
   if(b.dataset.idea){const g=b.dataset.ig;S.items.push({id:rid(),g,name:b.dataset.idea,plan:0,freq:'none',due:0,...(g==='debts'||g==='save'?{bal:0,since:todayStr}:{})});saveItems();return}
+  if(b.dataset.adddebt){sheet(true,'debts',b.dataset.adddebt,'add');$('a-amt').focus();return}
   if(b.dataset.addsave){addSave();return}
   if(b.dataset.open){S.open=S.open===b.dataset.open?'':b.dataset.open;render();return}
   if(b.dataset.pay){const it=byId(b.dataset.pay);if(!it)return;const date=isNowWeek()?todayStr:`${S.ym}-${pad(Math.min(daysIn(S.ym),S.wk*7-6))}`;addEntry({id:rid(),item:it.id,amt:Math.round(+b.dataset.amt*100)/100,date,note:''});return}
-  if(b.dataset.del){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Delete?';b.style.width='auto';b.style.color='var(--red)';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='✕';b.style.width='';b.style.color=''}},4000);return}delEntry(b.dataset.ym,b.dataset.del);return}
+  if(b.dataset.del){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Delete?';b.style.width='auto';b.style.color='var(--red)';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='✕';b.style.width='';b.style.color=''}},4000);return}if(b.dataset.debt){const it=byId(b.dataset.debt);if(it){it.adds=(it.adds||[]).filter(a=>a.id!==b.dataset.del);saveItems()}return}delEntry(b.dataset.ym,b.dataset.del);return}
   if(b.dataset.backup){const txt=JSON.stringify({app:'budget-planner',v:1,items:S.items,months:S.months,planner:S.planner});const ta=$('bk');ta.value=txt;ta.hidden=false;ta.select();
     try{await navigator.clipboard.writeText(txt);b.textContent='Copied'}catch(x){b.textContent='Select the text below and copy it'}return}
   if(b.dataset.dl){const blob=new Blob([JSON.stringify({app:'budget-planner',v:1,items:S.items,months:S.months,planner:S.planner})],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`budget-backup-${todayStr}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);return}
@@ -654,15 +679,16 @@ function addEntry(en){const ym=en.date.slice(0,7);S.months[ym]=[...monthEntries(
 function delEntry(ym,id){S.months[ym]=monthEntries(ym).filter(e=>e.id!==id);persist();render()}
 function validData(d){return d&&Array.isArray(d.items)&&d.items.every(i=>i&&typeof i.id==='string'&&typeof i.name==='string'&&GROUPS.some(g=>g.k===i.g))&&d.months&&typeof d.months==='object'}
 function cleanMonths(m){const o={};for(const[k,v]of Object.entries(m||{}))if(/^\d{4}-\d{2}$/.test(k)&&Array.isArray(v))o[k]=v.filter(e=>e&&typeof e.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(e.date)&&typeof e.item==='string').map(e=>({id:String(e.id||rid()),item:e.item,amt:+e.amt||0,date:e.date,note:String(e.note||'')}));return o}
+function cleanItems(l){return l.map(x=>{const i={...x};if(Array.isArray(i.adds))i.adds=i.adds.filter(a=>a&&isDate(a.date)&&+a.amt>0).map(a=>({id:String(a.id||rid()),amt:+a.amt,date:a.date,note:String(a.note||'')}));else delete i.adds;return i})}
 function cleanPlanner(p){p=p&&typeof p==='object'?p:{};return {n:SPANS.some(x=>x[0]===p.n)?p.n:6,own:Math.max(0,+p.own||0),start:isDate(p.start)?p.start:''}}
 const STARTER=[['income','Pay'],['income','Others'],['bills','Rent',0,'week'],['bills','Phone'],['bills','Electricity'],['bills','Water'],['bills','Internet'],['bills','Others'],['debts','Credit card'],['debts','Others'],['spend','Groceries'],['spend','Fuel'],['spend','Dining out'],['spend','Entertainment'],['spend','Others'],['save','Emergency savings'],['save','Others']];
 function startBlank(){S.items=STARTER.map(([g,name,plan=0,freq='none'])=>({id:rid(),g,name,plan,freq,due:0,...(g==='debts'||g==='save'?{bal:0,since:todayStr}:{})}));S.months={};S.tab='setup';persist();render()}
 function restore(txt){let d;try{d=JSON.parse(txt.trim())}catch(e){return 'That text is not a backup. Copy it again and paste the whole thing.'}
   if(!validData(d))return 'That backup is missing parts. Copy it again.';
-  S.items=d.items.map(x=>({...x}));S.months=cleanMonths(d.months);S.planner=cleanPlanner(d.planner);S.tab='week';persist();render();return ''}
+  S.items=cleanItems(d.items);S.months=cleanMonths(d.months);S.planner=cleanPlanner(d.planner);S.tab='week';persist();render();return ''}
 
 /* ---------- boot ---------- */
-try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(validData(d)){S.items=d.items;S.months=cleanMonths(d.months);S.planner=cleanPlanner(d.planner)}}catch(e){}
+try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(validData(d)){S.items=cleanItems(d.items);S.months=cleanMonths(d.months);S.planner=cleanPlanner(d.planner)}}catch(e){}
 render();
 try{navigator.storage?.persist?.()}catch(e){}
 if('serviceWorker' in navigator){
